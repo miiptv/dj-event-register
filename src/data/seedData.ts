@@ -344,17 +344,17 @@ export function createSeedData(): AppData {
     users: [
       {
         id: 'usr_admin',
-        name: 'Owner (Admin)',
+        name: 'admin',
         role: 'Admin',
-        pin: '1234',
+        pin: 'admin',
         phone: '9876543210',
         active: true,
       },
       {
         id: 'usr_staff',
-        name: 'DJ Rocky (Staff)',
+        name: 'staff',
         role: 'Staff',
-        pin: '0000',
+        pin: '1234',
         phone: '9828111222',
         active: true,
       },

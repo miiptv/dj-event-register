@@ -54,7 +54,9 @@ export const LoginScreen: React.FC = () => {
                 autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. Owner (Admin) या मोबाइल नंबर"
+                placeholder="e.g. admin"
+                autoCapitalize="none"
+                autoCorrect="off"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-indigo-500 focus:bg-white"
               />
             </div>
@@ -94,8 +96,8 @@ export const LoginScreen: React.FC = () => {
         <div className="mt-5 rounded-xl bg-slate-100 p-3 text-center text-[11px] text-slate-500">
           <p className="font-semibold text-slate-600">Default Login (आप Users में जाकर बदल सकते हैं):</p>
           <p className="mt-0.5">
-            Admin: <code>Owner (Admin)</code> / PIN: <code>1234</code> • Staff: <code>DJ Rocky (Staff)</code> / PIN:{' '}
-            <code>0000</code>
+            Admin: <code>admin</code> / Password: <code>admin</code> • Staff: <code>staff</code> / PIN:{' '}
+            <code>1234</code>
           </p>
         </div>
       </div>

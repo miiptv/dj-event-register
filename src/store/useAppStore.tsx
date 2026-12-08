@@ -95,6 +95,13 @@ function loadInitialData(): AppData {
     if (raw) {
       const parsed = JSON.parse(raw) as AppData;
       if (parsed && Array.isArray(parsed.parties) && parsed.settings) {
+        if (Array.isArray(parsed.users)) {
+          parsed.users = parsed.users.map((u) =>
+            u.id === 'usr_admin' && u.name === 'Owner (Admin)' && u.pin === '1234'
+              ? { ...u, name: 'admin', pin: 'admin' }
+              : u
+          );
+        }
         return parsed;
       }
     }
@@ -153,7 +160,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!matched) {
       return { ok: false, error: 'User नहीं मिला या Account बंद है।' };
     }
-    if (matched.pin !== pin.trim()) {
+    if (matched.pin.trim().toLowerCase() !== pin.trim().toLowerCase()) {
       return { ok: false, error: 'गलत Password / PIN! कृपया सही पासवर्ड डालें।' };
     }
     setActiveUserId(matched.id);
