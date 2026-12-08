@@ -1,13 +1,37 @@
 import React, { useState } from 'react';
-import { Disc3, Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
+import { Cloud, Disc3, Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 
 export const LoginScreen: React.FC = () => {
-  const { data, login } = useAppStore();
+  const { data, login, connectGitHubSync, syncConfig } = useAppStore();
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
+  const [showSyncBox, setShowSyncBox] = useState(false);
+  const [ghToken, setGhToken] = useState(syncConfig.token || '');
+  const [ghGistId, setGhGistId] = useState(syncConfig.gistId || '');
+  const [syncMsg, setSyncMsg] = useState('');
+  const [syncLoading, setSyncLoading] = useState(false);
+
+  const handleGitHubRestore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSyncMsg('');
+    if (!ghToken.trim() || !ghGistId.trim()) {
+      setError('कृपया GitHub Token और Gist ID दोनों डालें।');
+      return;
+    }
+    setSyncLoading(true);
+    const res = await connectGitHubSync(ghToken, ghGistId);
+    setSyncLoading(false);
+    if (res.ok) {
+      setSyncMsg('✅ GitHub से पूरा डेटा लोड हो गया! अब ऊपर Username और Password से लॉगिन करें।');
+      setShowSyncBox(false);
+    } else {
+      setError(res.error || 'GitHub से डेटा लोड नहीं हो पाया।');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +62,11 @@ export const LoginScreen: React.FC = () => {
         {error && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
             {error}
+          </div>
+        )}
+        {syncMsg && (
+          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700">
+            {syncMsg}
           </div>
         )}
 
@@ -93,7 +122,47 @@ export const LoginScreen: React.FC = () => {
           </button>
         </form>
 
-        <div className="mt-5 rounded-xl bg-slate-100 p-3 text-center text-[11px] text-slate-500">
+        <div className="mt-4 text-center">
+          <button
+            type="button"
+            onClick={() => setShowSyncBox(!showSyncBox)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
+          >
+            <Cloud className="h-3.5 w-3.5" />
+            {showSyncBox ? 'Hide GitHub Sync' : 'नए PC/मोबाइल पर GitHub से डेटा लाएं'}
+          </button>
+        </div>
+
+        {showSyncBox && (
+          <form onSubmit={handleGitHubRestore} className="mt-3 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+            <p className="text-[11px] font-semibold text-indigo-900">
+              अपना GitHub Token और Gist ID डालें — पूरा डेटा तुरंत आ जाएगा:
+            </p>
+            <input
+              type="password"
+              value={ghToken}
+              onChange={(e) => setGhToken(e.target.value)}
+              placeholder="GitHub Token (ghp_...)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
+            />
+            <input
+              type="text"
+              value={ghGistId}
+              onChange={(e) => setGhGistId(e.target.value)}
+              placeholder="Sync Gist ID"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={syncLoading}
+              className="w-full rounded-xl bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {syncLoading ? 'Loading from GitHub...' : 'Load Data from GitHub'}
+            </button>
+          </form>
+        )}
+
+        <div className="mt-4 rounded-xl bg-slate-100 p-3 text-center text-[11px] text-slate-500">
           <p className="font-semibold text-slate-600">Default Login (आप Users में जाकर बदल सकते हैं):</p>
           <p className="mt-0.5">
             Admin: <code>admin</code> / Password: <code>admin</code> • Staff: <code>staff</code> / PIN:{' '}

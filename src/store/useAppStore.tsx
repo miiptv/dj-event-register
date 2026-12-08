@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createEmptyData, createSeedData } from '../data/seedData';
+import type { GitHubSyncConfig } from '../utils/githubSync';
+import { createSyncGist, loadSyncConfig, pullFromGist, pushToGist, saveSyncConfig } from '../utils/githubSync';
 import type {
   AppData,
   AppUser,
@@ -25,6 +27,16 @@ interface AppContextValue {
   login: (userIdOrName: string, pin: string) => { ok: boolean; error?: string };
   logout: () => void;
   setActiveUser: (userId: string) => void;
+
+  // GitHub Cloud Sync
+  syncConfig: GitHubSyncConfig;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  syncError: string;
+  connectGitHubSync: (token: string, existingGistId?: string) => Promise<{ ok: boolean; gistId?: string; error?: string }>;
+  syncNowPush: () => Promise<void>;
+  syncNowPull: () => Promise<void>;
+  disconnectGitHubSync: () => void;
+  toggleAutoSync: (enabled: boolean) => void;
 
   // Helpers
   getBookingPaid: (bookingId: string) => number;
@@ -122,6 +134,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return Boolean(sessionStorage.getItem(AUTH_SESSION_KEY));
   });
+  const [syncConfig, setSyncConfig] = useState<GitHubSyncConfig>(() => loadSyncConfig());
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncError, setSyncError] = useState<string>('');
+  const skipNextAutoPushRef = useRef(true);
 
   useEffect(() => {
     try {
@@ -130,6 +146,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.error('Failed to save to localStorage', e);
     }
   }, [data]);
+
+  // Auto-pull latest data from GitHub Gist when app loads
+  useEffect(() => {
+    if (!syncConfig.token || !syncConfig.gistId) return;
+    let cancelled = false;
+    setSyncStatus('syncing');
+    pullFromGist(syncConfig.token, syncConfig.gistId)
+      .then((remoteData) => {
+        if (cancelled) return;
+        skipNextAutoPushRef.current = true;
+        setData(remoteData);
+        const updated = { ...syncConfig, lastSyncedAt: new Date().toLocaleString('en-IN') };
+        setSyncConfig(updated);
+        saveSyncConfig(updated);
+        setSyncStatus('synced');
+        setSyncError('');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSyncStatus('error');
+        setSyncError(err instanceof Error ? err.message : 'Sync pull failed');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-push to GitHub Gist whenever data changes
+  useEffect(() => {
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false;
+      return;
+    }
+    if (!syncConfig.autoSync || !syncConfig.token || !syncConfig.gistId) return;
+    const timer = setTimeout(() => {
+      setSyncStatus('syncing');
+      pushToGist(syncConfig.token, syncConfig.gistId, data)
+        .then(() => {
+          const updated = { ...syncConfig, lastSyncedAt: new Date().toLocaleString('en-IN') };
+          setSyncConfig(updated);
+          saveSyncConfig(updated);
+          setSyncStatus('synced');
+          setSyncError('');
+        })
+        .catch((err) => {
+          setSyncStatus('error');
+          setSyncError(err instanceof Error ? err.message : 'Auto-sync failed');
+        });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [data, syncConfig.autoSync, syncConfig.token, syncConfig.gistId]);
 
   const activeUser = useMemo(() => {
     return (
@@ -442,6 +510,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const connectGitHubSync = async (token: string, existingGistId?: string) => {
+    const cleanToken = token.trim();
+    const cleanGist = existingGistId?.trim() || '';
+    if (!cleanToken) return { ok: false, error: 'GitHub Token डालना ज़रूरी है।' };
+    setSyncStatus('syncing');
+    setSyncError('');
+    try {
+      if (cleanGist) {
+        const remote = await pullFromGist(cleanToken, cleanGist);
+        skipNextAutoPushRef.current = true;
+        setData(remote);
+        const cfg: GitHubSyncConfig = {
+          token: cleanToken,
+          gistId: cleanGist,
+          autoSync: true,
+          lastSyncedAt: new Date().toLocaleString('en-IN'),
+        };
+        setSyncConfig(cfg);
+        saveSyncConfig(cfg);
+        setSyncStatus('synced');
+        return { ok: true, gistId: cleanGist };
+      } else {
+        const newId = await createSyncGist(cleanToken, data);
+        const cfg: GitHubSyncConfig = {
+          token: cleanToken,
+          gistId: newId,
+          autoSync: true,
+          lastSyncedAt: new Date().toLocaleString('en-IN'),
+        };
+        setSyncConfig(cfg);
+        saveSyncConfig(cfg);
+        setSyncStatus('synced');
+        return { ok: true, gistId: newId };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'GitHub connect failed';
+      setSyncStatus('error');
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const syncNowPush = async () => {
+    if (!syncConfig.token || !syncConfig.gistId) return;
+    setSyncStatus('syncing');
+    try {
+      await pushToGist(syncConfig.token, syncConfig.gistId, data);
+      const cfg = { ...syncConfig, lastSyncedAt: new Date().toLocaleString('en-IN') };
+      setSyncConfig(cfg);
+      saveSyncConfig(cfg);
+      setSyncStatus('synced');
+      setSyncError('');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err instanceof Error ? err.message : 'Upload failed');
+    }
+  };
+
+  const syncNowPull = async () => {
+    if (!syncConfig.token || !syncConfig.gistId) return;
+    setSyncStatus('syncing');
+    try {
+      const remote = await pullFromGist(syncConfig.token, syncConfig.gistId);
+      skipNextAutoPushRef.current = true;
+      setData(remote);
+      const cfg = { ...syncConfig, lastSyncedAt: new Date().toLocaleString('en-IN') };
+      setSyncConfig(cfg);
+      saveSyncConfig(cfg);
+      setSyncStatus('synced');
+      setSyncError('');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err instanceof Error ? err.message : 'Download failed');
+    }
+  };
+
+  const disconnectGitHubSync = () => {
+    const emptyCfg: GitHubSyncConfig = { token: '', gistId: '', autoSync: false };
+    setSyncConfig(emptyCfg);
+    saveSyncConfig(emptyCfg);
+    setSyncStatus('idle');
+    setSyncError('');
+  };
+
+  const toggleAutoSync = (enabled: boolean) => {
+    const updated = { ...syncConfig, autoSync: enabled };
+    setSyncConfig(updated);
+    saveSyncConfig(updated);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -451,6 +609,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         logout,
         setActiveUser,
+        syncConfig,
+        syncStatus,
+        syncError,
+        connectGitHubSync,
+        syncNowPush,
+        syncNowPull,
+        disconnectGitHubSync,
+        toggleAutoSync,
         getBookingPaid,
         getBookingBalance,
         getPartyStats,

@@ -1,14 +1,61 @@
 import React, { useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Database, Download, RotateCcw, Trash2, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Copy,
+  Database,
+  Download,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type { AppData } from '../types';
 import { todayISO } from '../utils/format';
 import { PageHeader } from '../components/ui';
 
 export const BackupModule: React.FC = () => {
-  const { data, importBackup, resetDemoData, clearAllData, markBackupDone } = useAppStore();
+  const {
+    data,
+    importBackup,
+    resetDemoData,
+    clearAllData,
+    markBackupDone,
+    syncConfig,
+    syncStatus,
+    syncError,
+    connectGitHubSync,
+    syncNowPush,
+    syncNowPull,
+    disconnectGitHubSync,
+    toggleAutoSync,
+  } = useAppStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [ghToken, setGhToken] = useState(syncConfig.token || '');
+  const [ghGistId, setGhGistId] = useState(syncConfig.gistId || '');
+  const [connecting, setConnecting] = useState(false);
+
+  const handleConnectGitHub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConnecting(true);
+    const res = await connectGitHubSync(ghToken, ghGistId);
+    setConnecting(false);
+    if (res.ok) {
+      if (res.gistId) setGhGistId(res.gistId);
+      setStatusMsg({
+        type: 'ok',
+        text: ghGistId.trim()
+          ? 'GitHub से डेटा सफलतापूर्वक डाउनलोड और Sync हो गया!'
+          : `GitHub Cloud Sync चालू हो गया! आपका Gist ID: ${res.gistId}`,
+      });
+    } else {
+      setStatusMsg({ type: 'err', text: res.error || 'GitHub connect failed' });
+    }
+  };
 
   const handleDownload = () => {
     const json = JSON.stringify(data, null, 2);
@@ -62,6 +109,141 @@ export const BackupModule: React.FC = () => {
           {statusMsg.text}
         </div>
       )}
+
+      {/* GitHub Live Cloud Auto-Sync */}
+      <div className="mb-6 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 to-white p-6 shadow-xs">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-indigo-600 p-2.5 text-white">
+              <Cloud className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">GitHub Cloud Auto-Sync (Mobile ↔ PC)</h3>
+              <p className="text-xs text-slate-600">
+                मोबाइल में की गई हर एंट्री अपने-आप आपके Private GitHub पर सेव होगी — किसी भी दूसरे PC/मोबाइल से लॉगिन करके देख सकते हैं।
+              </p>
+            </div>
+          </div>
+          {syncConfig.token && syncConfig.gistId && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Connected
+            </span>
+          )}
+        </div>
+
+        {syncConfig.token && syncConfig.gistId ? (
+          <div className="mt-5 space-y-4">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs sm:grid-cols-2">
+              <div>
+                <p className="text-slate-400">Sync Gist ID (दूसरे डिवाइस में यही डालें)</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="truncate font-bold text-indigo-700">{syncConfig.gistId}</code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(syncConfig.gistId);
+                      setStatusMsg({ type: 'ok', text: 'Gist ID copied!' });
+                    }}
+                    className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:bg-slate-50"
+                    title="Copy Gist ID"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div>
+                <p className="text-slate-400">Sync Status</p>
+                <p className="mt-1 font-bold text-slate-800">
+                  {syncStatus === 'syncing'
+                    ? '🔄 Syncing to GitHub...'
+                    : syncStatus === 'error'
+                      ? `⚠️ Error: ${syncError}`
+                      : `✅ Last Synced: ${syncConfig.lastSyncedAt || 'Just now'}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={syncConfig.autoSync}
+                  onChange={(e) => toggleAutoSync(e.target.checked)}
+                  className="h-4 w-4 rounded accent-indigo-600"
+                />
+                Auto-Sync ON (हर बदलाव पर अपने-आप GitHub में अपलोड हो)
+              </label>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => syncNowPush()}
+                  disabled={syncStatus === 'syncing'}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" /> Upload Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => syncNowPull()}
+                  disabled={syncStatus === 'syncing'}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Download Latest
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm('Disconnect GitHub Sync from this browser?')) disconnectGitHubSync();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <CloudOff className="h-3.5 w-3.5" /> Disconnect
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleConnectGitHub} className="mt-4 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">GitHub Personal Access Token *</label>
+                <input
+                  type="password"
+                  required
+                  value={ghToken}
+                  onChange={(e) => setGhToken(e.target.value)}
+                  placeholder="ghp_xxxxxxxxxxxx"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Existing Gist ID (नए डिवाइस पर डालें, पहली बार खाली छोड़ें)
+                </label>
+                <input
+                  type="text"
+                  value={ghGistId}
+                  onChange={(e) => setGhGistId(e.target.value)}
+                  placeholder="Optional on 1st device"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Token कैसे बनाएं: GitHub.com → Settings → Developer settings → Personal access tokens → Tokens (classic) →
+              Generate new token → सिर्फ <strong>gist</strong> पर टिक करें।
+            </p>
+            <button
+              type="submit"
+              disabled={connecting}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Cloud className="h-4 w-4" /> {connecting ? 'Connecting...' : 'Connect & Sync to GitHub'}
+            </button>
+          </form>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Export */}
