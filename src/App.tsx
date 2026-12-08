@@ -6,6 +6,7 @@ import {
   Disc3,
   IndianRupee,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageCircle,
   Music,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppProvider, useAppStore } from './store/useAppStore';
+import { LoginScreen } from './components/LoginScreen';
 import type { ModuleId } from './types';
 import { DashboardModule } from './modules/DashboardModule';
 import { PartiesModule } from './modules/PartiesModule';
@@ -61,10 +63,14 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const AppShell: React.FC = () => {
-  const { data, activeUser } = useAppStore();
+  const { data, activeUser, isAuthenticated, logout } = useAppStore();
   const [activeMod, setActiveMod] = useState<ModuleId>('dashboard');
   const [preselectBookingId, setPreselectBookingId] = useState<string | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  if (!isAuthenticated) {
+    return <LoginScreen />;
+  }
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.adminOnly || activeUser.role === 'Admin');
 
@@ -149,7 +155,7 @@ const AppShell: React.FC = () => {
           })}
         </nav>
 
-        <div className="border-t border-slate-800 p-4">
+        <div className="space-y-2 border-t border-slate-800 p-4">
           <button
             onClick={() => navigate('users')}
             className="flex w-full items-center justify-between rounded-xl bg-slate-800/80 px-3 py-2.5 text-left hover:bg-slate-800"
@@ -159,6 +165,12 @@ const AppShell: React.FC = () => {
               <p className="text-[11px] text-emerald-400">{activeUser.role} Mode</p>
             </div>
             <Shield className="h-4 w-4 text-slate-400" />
+          </button>
+          <button
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Logout (लॉक करें)
           </button>
         </div>
       </aside>
@@ -214,13 +226,22 @@ const AppShell: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => navigate('reminders')}
-            className="rounded-xl bg-emerald-50 p-2 text-emerald-700"
-            title="WhatsApp Reminders"
-          >
-            <MessageCircle className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate('reminders')}
+              className="rounded-xl bg-emerald-50 p-2 text-emerald-700"
+              title="WhatsApp Reminders"
+            >
+              <MessageCircle className="h-5 w-5" />
+            </button>
+            <button
+              onClick={logout}
+              className="rounded-xl bg-rose-50 p-2 text-rose-600"
+              title="Logout"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 sm:p-6 lg:pb-8">{renderModule()}</main>

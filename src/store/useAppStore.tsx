@@ -16,11 +16,14 @@ import type {
 import { uid } from '../utils/format';
 
 const STORAGE_KEY = 'dj_event_register_v1';
-const ACTIVE_USER_KEY = 'dj_event_active_user_v1';
+const AUTH_SESSION_KEY = 'dj_event_auth_session_v1';
 
 interface AppContextValue {
   data: AppData;
   activeUser: AppUser;
+  isAuthenticated: boolean;
+  login: (userIdOrName: string, pin: string) => { ok: boolean; error?: string };
+  logout: () => void;
   setActiveUser: (userId: string) => void;
 
   // Helpers
@@ -104,7 +107,10 @@ function loadInitialData(): AppData {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<AppData>(() => loadInitialData());
   const [activeUserId, setActiveUserId] = useState<string>(() => {
-    return localStorage.getItem(ACTIVE_USER_KEY) || 'usr_admin';
+    return sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return Boolean(sessionStorage.getItem(AUTH_SESSION_KEY));
   });
 
   useEffect(() => {
@@ -132,7 +138,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setActiveUser = (userId: string) => {
     setActiveUserId(userId);
-    localStorage.setItem(ACTIVE_USER_KEY, userId);
+    sessionStorage.setItem(AUTH_SESSION_KEY, userId);
+  };
+
+  const login = (userIdOrName: string, pin: string) => {
+    const query = userIdOrName.trim().toLowerCase();
+    const matched = data.users.find(
+      (u) =>
+        u.active &&
+        (u.id === userIdOrName ||
+          u.name.toLowerCase() === query ||
+          (u.phone && u.phone.trim() === userIdOrName.trim()))
+    );
+    if (!matched) {
+      return { ok: false, error: 'User नहीं मिला या Account बंद है।' };
+    }
+    if (matched.pin !== pin.trim()) {
+      return { ok: false, error: 'गलत Password / PIN! कृपया सही पासवर्ड डालें।' };
+    }
+    setActiveUserId(matched.id);
+    setIsAuthenticated(true);
+    sessionStorage.setItem(AUTH_SESSION_KEY, matched.id);
+    return { ok: true };
+  };
+
+  const logout = () => {
+    setIsAuthenticated(false);
+    setActiveUserId('');
+    sessionStorage.removeItem(AUTH_SESSION_KEY);
   };
 
   const getBookingPaid = (bookingId: string) => {
@@ -404,6 +437,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         data,
         activeUser,
+        isAuthenticated,
+        login,
+        logout,
         setActiveUser,
         getBookingPaid,
         getBookingBalance,
