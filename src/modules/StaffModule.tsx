@@ -76,12 +76,12 @@ export const StaffModule: React.FC = () => {
     setStaffModal(true);
   };
 
-  const openPayout = (staffId?: string) => {
+  const openPayout = (staffId?: string, defaultAmount?: number) => {
     setEditingPayout(null);
     setPayoutForm({
       staffId: staffId || data.staff[0]?.id || '',
       date: todayISO(),
-      amount: 2000,
+      amount: defaultAmount && defaultAmount > 0 ? defaultAmount : 2000,
       mode: 'UPI',
       note: 'Salary / Event payout',
     });
@@ -132,15 +132,26 @@ export const StaffModule: React.FC = () => {
   };
 
   const monthlySummary = useMemo(() => {
+    const [yrStr, moStr] = attMonth.split('-');
+    const daysInMonth =
+      yrStr && moStr ? new Date(Number(yrStr), Number(moStr), 0).getDate() : 30;
     return data.staff.map((s) => {
       const records = attendanceList.filter((a) => a.staffId === s.id && a.date.startsWith(attMonth));
       const present = records.filter((r) => r.status === 'Present').length;
       const half = records.filter((r) => r.status === 'Half Day').length;
       const absent = records.filter((r) => r.status === 'Absent').length;
       const totalDays = present + half * 0.5;
-      return { staff: s, present, half, absent, totalDays };
+      const earned =
+        s.salaryType === 'Per Event'
+          ? Math.round(totalDays * Number(s.rate || 0))
+          : Math.round((Number(s.rate || 0) / daysInMonth) * totalDays);
+      const paidThisMonth = data.staffPayouts
+        .filter((sp) => sp.staffId === s.id && sp.date.startsWith(attMonth))
+        .reduce((sum, sp) => sum + Number(sp.amount || 0), 0);
+      const balance = Math.max(0, earned - paidThisMonth);
+      return { staff: s, present, half, absent, totalDays, earned, paidThisMonth, balance };
     });
-  }, [data.staff, attendanceList, attMonth]);
+  }, [data.staff, data.staffPayouts, attendanceList, attMonth]);
 
   return (
     <div>
@@ -313,22 +324,47 @@ export const StaffModule: React.FC = () => {
                   <thead>
                     <tr className="border-b border-slate-100 text-xs uppercase text-slate-400">
                       <th className="py-2 pr-4">Staff Name</th>
-                      <th className="py-2 pr-4">Role</th>
-                      <th className="py-2 pr-4 text-center">Present</th>
-                      <th className="py-2 pr-4 text-center">Half Day</th>
-                      <th className="py-2 pr-4 text-center">Absent</th>
-                      <th className="py-2 text-right">Total Working Days</th>
+                      <th className="py-2 pr-4">Rate</th>
+                      <th className="py-2 pr-3 text-center">Present</th>
+                      <th className="py-2 pr-3 text-center">Half</th>
+                      <th className="py-2 pr-3 text-center">Absent</th>
+                      <th className="py-2 pr-4 text-right">Working Days</th>
+                      <th className="py-2 pr-4 text-right">Earned (बनता है)</th>
+                      <th className="py-2 pr-4 text-right">Paid (दिया)</th>
+                      <th className="py-2 text-right">Baaki / Pay</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {monthlySummary.map((row) => (
                       <tr key={row.staff.id}>
-                        <td className="py-2.5 pr-4 font-bold text-slate-900">{row.staff.name}</td>
-                        <td className="py-2.5 pr-4 text-slate-600">{row.staff.role}</td>
-                        <td className="py-2.5 pr-4 text-center font-bold text-emerald-600">{row.present}</td>
-                        <td className="py-2.5 pr-4 text-center font-bold text-amber-600">{row.half}</td>
-                        <td className="py-2.5 pr-4 text-center font-bold text-rose-600">{row.absent}</td>
-                        <td className="py-2.5 text-right font-extrabold text-indigo-600">{row.totalDays} days</td>
+                        <td className="py-2.5 pr-4">
+                          <div className="font-bold text-slate-900">{row.staff.name}</div>
+                          <div className="text-xs text-slate-500">{row.staff.role}</div>
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs font-medium text-slate-600">
+                          {formatINR(row.staff.rate)}/{row.staff.salaryType === 'Per Event' ? 'Day' : 'Mo'}
+                        </td>
+                        <td className="py-2.5 pr-3 text-center font-bold text-emerald-600">{row.present}</td>
+                        <td className="py-2.5 pr-3 text-center font-bold text-amber-600">{row.half}</td>
+                        <td className="py-2.5 pr-3 text-center font-bold text-rose-600">{row.absent}</td>
+                        <td className="py-2.5 pr-4 text-right font-extrabold text-indigo-600">{row.totalDays} days</td>
+                        <td className="py-2.5 pr-4 text-right font-bold text-slate-900">{formatINR(row.earned)}</td>
+                        <td className="py-2.5 pr-4 text-right font-bold text-emerald-600">{formatINR(row.paidThisMonth)}</td>
+                        <td className="py-2.5 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <span className={`font-extrabold ${row.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                              {formatINR(row.balance)}
+                            </span>
+                            {row.balance > 0 && (
+                              <button
+                                onClick={() => openPayout(row.staff.id, row.balance)}
+                                className="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                Pay
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
