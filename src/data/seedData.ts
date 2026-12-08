@@ -360,7 +360,7 @@ export function createSeedData(): AppData {
       },
     ],
     settings: {
-      businessName: 'Shree Shyam DJ & Event Sound',
+      businessName: 'Shree Shyam DJ & Event',
       ownerName: 'Mukesh Sharma',
       phone: '9876543210',
       whatsapp: '9876543210',

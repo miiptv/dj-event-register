@@ -102,6 +102,9 @@ function loadInitialData(): AppData {
               : u
           );
         }
+        if (parsed.settings.businessName === 'Shree Shyam DJ & Event Sound') {
+          parsed.settings.businessName = 'Shree Shyam DJ & Event';
+        }
         return parsed;
       }
     }
