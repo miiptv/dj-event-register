@@ -109,6 +109,16 @@ export interface StaffPayout {
   note: string;
 }
 
+export type AttendanceStatus = 'Present' | 'Absent' | 'Half Day';
+
+export interface StaffAttendance {
+  id: string;
+  staffId: string;
+  date: string; // YYYY-MM-DD
+  status: AttendanceStatus;
+  note?: string;
+}
+
 export type EquipmentCategory = 'Sound' | 'DJ Console' | 'Lighting' | 'Truss & Stage' | 'Power / DG' | 'Cables & Misc';
 export type EquipmentCondition = 'Good' | 'Needs Repair' | 'Under Maintenance';
 
@@ -166,6 +176,7 @@ export interface AppData {
   expenses: Expense[];
   staff: StaffMember[];
   staffPayouts: StaffPayout[];
+  staffAttendance?: StaffAttendance[];
   equipment: EquipmentItem[];
   reminders: ReminderLog[];
   users: AppUser[];

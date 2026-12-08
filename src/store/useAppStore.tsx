@@ -13,6 +13,7 @@ import {
 import type {
   AppData,
   AppUser,
+  AttendanceStatus,
   Booking,
   BusinessSettings,
   EquipmentItem,
@@ -20,6 +21,7 @@ import type {
   Party,
   Payment,
   ReminderLog,
+  StaffAttendance,
   StaffMember,
   StaffPayout,
 } from '../types';
@@ -90,6 +92,8 @@ interface AppContextValue {
   updateStaffPayout: (payout: StaffPayout) => void;
   deleteStaffPayout: (id: string) => void;
   clearStaffPayouts: () => void;
+  markStaffAttendance: (staffId: string, date: string, status: AttendanceStatus, note?: string) => void;
+  deleteStaffAttendance: (id: string) => void;
 
   // Equipment CRUD
   addEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
@@ -491,6 +495,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setData((prev) => ({ ...prev, staffPayouts: [] }));
   };
 
+  const markStaffAttendance = (staffId: string, date: string, status: AttendanceStatus, note?: string) => {
+    setData((prev) => {
+      const list = prev.staffAttendance || [];
+      const existing = list.find((a) => a.staffId === staffId && a.date === date);
+      if (existing) {
+        return {
+          ...prev,
+          staffAttendance: list.map((a) =>
+            a.id === existing.id ? { ...a, status, note: note !== undefined ? note : a.note } : a
+          ),
+        };
+      }
+      const next: StaffAttendance = {
+        id: uid('att'),
+        staffId,
+        date,
+        status,
+        note,
+      };
+      return {
+        ...prev,
+        staffAttendance: [next, ...list],
+      };
+    });
+  };
+
+  const deleteStaffAttendance = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      staffAttendance: (prev.staffAttendance || []).filter((a) => a.id !== id),
+    }));
+  };
+
   const addEquipment = (item: Omit<EquipmentItem, 'id'>) => {
     setData((prev) => ({
       ...prev,
@@ -742,6 +779,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStaffPayout,
         deleteStaffPayout,
         clearStaffPayouts,
+        markStaffAttendance,
+        deleteStaffAttendance,
         addEquipment,
         updateEquipment,
         deleteEquipment,

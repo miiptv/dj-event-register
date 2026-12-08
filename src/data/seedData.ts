@@ -13,6 +13,7 @@ export function createEmptyData(): AppData {
     expenses: [],
     staff: [],
     staffPayouts: [],
+    staffAttendance: [],
     reminders: [],
     users: [
       {
@@ -378,6 +379,7 @@ export function createSeedData(): AppData {
         note: 'TechNova Gala event payout',
       },
     ],
+    staffAttendance: [],
     reminders: [
       {
         id: 'rem_1',
