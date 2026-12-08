@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Printer, Receipt } from 'lucide-react';
+import { MessageCircle, Printer, Receipt } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import { formatDate, formatINR } from '../utils/format';
+import { buildWhatsAppUrl, formatDate, formatINR } from '../utils/format';
 import { EmptyState, PageHeader } from '../components/ui';
 
 export const InvoicesModule: React.FC<{ preselectBookingId?: string }> = ({ preselectBookingId }) => {
@@ -18,6 +18,38 @@ export const InvoicesModule: React.FC<{ preselectBookingId?: string }> = ({ pres
   const paid = booking ? getBookingPaid(booking.id) : 0;
   const balance = booking ? getBookingBalance(booking) : 0;
 
+  const handleSendBillWhatsApp = () => {
+    if (!booking || !party?.phone) return;
+    const receiptsText =
+      bookingPayments.length > 0
+        ? '\n\n*जमा रसीदें (Receipts):*\n' +
+          bookingPayments
+            .map((p) => `• ${p.receiptNo} (${formatDate(p.date)}): ${formatINR(p.amount)} [${p.mode}]`)
+            .join('\n')
+        : '';
+
+    const msg =
+      `*${data.settings.businessName}*\n` +
+      `📄 *INVOICE & RECEIPT*\n` +
+      `बिल नं.: ${data.settings.invoicePrefix}${booking.bookingNo}\n` +
+      `ग्राहक: ${party.name}\n` +
+      `कार्यक्रम: ${booking.eventName}\n` +
+      `तारीख: ${formatDate(booking.eventDate)} (${booking.eventSlot})\n` +
+      (booking.venue ? `स्थान: ${booking.venue}\n` : '') +
+      (booking.packageDetails ? `सामान/पैकेज: ${booking.packageDetails}\n` : '') +
+      `\n*बिल विवरण:*\n` +
+      `• कुल राशि: ${formatINR(booking.totalAmount)}\n` +
+      (booking.discount > 0 ? `• छूट (Discount): -${formatINR(booking.discount)}\n` : '') +
+      `• फाइनल बिल: *${formatINR(booking.finalAmount)}*\n` +
+      `• कुल जमा: *${formatINR(paid)}*\n` +
+      `• बाकी राशि (Due): *${formatINR(balance)}*` +
+      receiptsText +
+      (data.settings.upiId ? `\n\n💳 UPI ID: ${data.settings.upiId}` : '') +
+      `\n\nधन्यवाद! — ${data.settings.businessName}`;
+
+    window.open(buildWhatsAppUrl(party.phone, msg), '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <div>
       <PageHeader
@@ -25,12 +57,22 @@ export const InvoicesModule: React.FC<{ preselectBookingId?: string }> = ({ pres
         subtitle="Generate printable PDF bills & payment receipts for your parties"
         action={
           booking && (
-            <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700"
-            >
-              <Printer className="h-4 w-4" /> Print / Save PDF
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {party?.phone && (
+                <button
+                  onClick={handleSendBillWhatsApp}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" /> Send Bill on WhatsApp
+                </button>
+              )}
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700"
+              >
+                <Printer className="h-4 w-4" /> Print / Save PDF
+              </button>
+            </div>
           )
         }
       />
