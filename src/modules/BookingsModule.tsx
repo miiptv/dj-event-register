@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, Edit2, IndianRupee, MapPin, Music, Plus, Receipt, Search, Trash2 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import type { Booking, BookingStatus, EventSlot, ModuleId, PartyType } from '../types';
+import type { Booking, BookingStatus, EventSlot, ModuleId, PartyType, PaymentMode } from '../types';
 import { formatDate, formatINR, todayISO } from '../utils/format';
 import { Badge, EmptyState, Modal, PageHeader } from '../components/ui';
 
@@ -12,13 +12,15 @@ const EVENT_TYPES: PartyType[] = ['Wedding', 'Corporate', 'Birthday', 'Religious
 export const BookingsModule: React.FC<{
   onNavigate: (mod: ModuleId, preselectId?: string) => void;
 }> = ({ onNavigate }) => {
-  const { data, activeUser, addBooking, updateBooking, deleteBooking, addPayment, getBookingPaid, getBookingBalance } =
+  const { data, activeUser, addParty, addBooking, updateBooking, deleteBooking, addPayment, getBookingPaid, getBookingBalance } =
     useAppStore();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Booking | null>(null);
+  const [isNewParty, setIsNewParty] = useState(false);
+  const [newParty, setNewParty] = useState({ name: '', phone: '', city: '', address: '' });
 
   const [form, setForm] = useState({
     partyId: data.parties[0]?.id || '',
@@ -32,6 +34,7 @@ export const BookingsModule: React.FC<{
     totalAmount: 25000,
     discount: 0,
     advanceNow: 0,
+    advanceMode: 'UPI' as PaymentMode,
     status: 'Confirmed' as BookingStatus,
     notes: '',
   });
@@ -55,6 +58,8 @@ export const BookingsModule: React.FC<{
 
   const openAdd = () => {
     setEditing(null);
+    setIsNewParty(data.parties.length === 0);
+    setNewParty({ name: '', phone: '', city: '', address: '' });
     setForm({
       partyId: data.parties[0]?.id || '',
       eventName: '',
@@ -67,6 +72,7 @@ export const BookingsModule: React.FC<{
       totalAmount: 25000,
       discount: 0,
       advanceNow: 0,
+      advanceMode: 'UPI',
       status: 'Confirmed',
       notes: '',
     });
@@ -75,6 +81,7 @@ export const BookingsModule: React.FC<{
 
   const openEdit = (b: Booking) => {
     setEditing(b);
+    setIsNewParty(false);
     setForm({
       partyId: b.partyId,
       eventName: b.eventName,
@@ -87,6 +94,7 @@ export const BookingsModule: React.FC<{
       totalAmount: b.totalAmount,
       discount: b.discount,
       advanceNow: 0,
+      advanceMode: 'UPI',
       status: b.status,
       notes: b.notes || '',
     });
@@ -104,13 +112,28 @@ export const BookingsModule: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.partyId || !form.eventName.trim()) return;
+    if (!form.eventName.trim()) return;
+
+    let targetPartyId = form.partyId;
+    if (!editing && isNewParty) {
+      if (!newParty.name.trim() || !newParty.phone.trim()) return;
+      const createdParty = addParty({
+        name: newParty.name.trim(),
+        phone: newParty.phone.trim(),
+        city: newParty.city.trim(),
+        address: newParty.address.trim(),
+        partyType: form.eventType,
+      });
+      targetPartyId = createdParty.id;
+    }
+
+    if (!targetPartyId) return;
     const finalAmount = Math.max(0, Number(form.totalAmount) - Number(form.discount));
 
     if (editing) {
       updateBooking({
         ...editing,
-        partyId: form.partyId,
+        partyId: targetPartyId,
         eventName: form.eventName,
         eventType: form.eventType,
         eventDate: form.eventDate,
@@ -126,7 +149,7 @@ export const BookingsModule: React.FC<{
       });
     } else {
       const created = addBooking({
-        partyId: form.partyId,
+        partyId: targetPartyId,
         eventName: form.eventName,
         eventType: form.eventType,
         eventDate: form.eventDate,
@@ -143,10 +166,10 @@ export const BookingsModule: React.FC<{
       if (Number(form.advanceNow) > 0) {
         addPayment({
           bookingId: created.id,
-          partyId: form.partyId,
+          partyId: targetPartyId,
           date: todayISO(),
           amount: Number(form.advanceNow),
-          mode: 'UPI',
+          mode: form.advanceMode,
           type: 'Advance',
           notes: 'Advance at booking time',
         });
@@ -170,8 +193,7 @@ export const BookingsModule: React.FC<{
         action={
           <button
             onClick={openAdd}
-            disabled={data.parties.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> New Booking
           </button>
@@ -324,20 +346,63 @@ export const BookingsModule: React.FC<{
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Select Party *</label>
-              <select
-                required
-                value={form.partyId}
-                onChange={(e) => setForm({ ...form, partyId: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-              >
-                {data.parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.phone})
-                  </option>
-                ))}
-              </select>
+            <div className="sm:col-span-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700">Customer / Party Details *</label>
+                {!editing && data.parties.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsNewParty(!isNewParty)}
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    {isNewParty ? '← Select Existing Party' : '+ New Customer (नया ग्राहक)'}
+                  </button>
+                )}
+              </div>
+
+              {isNewParty && !editing ? (
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 sm:grid-cols-2">
+                  <input
+                    required
+                    value={newParty.name}
+                    onChange={(e) => setNewParty({ ...newParty, name: e.target.value })}
+                    placeholder="Customer Name *"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    required
+                    value={newParty.phone}
+                    onChange={(e) => setNewParty({ ...newParty, phone: e.target.value })}
+                    placeholder="Mobile / WhatsApp No. *"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    value={newParty.city}
+                    onChange={(e) => setNewParty({ ...newParty, city: e.target.value })}
+                    placeholder="City / Village"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    value={newParty.address}
+                    onChange={(e) => setNewParty({ ...newParty, address: e.target.value })}
+                    placeholder="Full Address"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  />
+                </div>
+              ) : (
+                <select
+                  required
+                  value={form.partyId}
+                  onChange={(e) => setForm({ ...form, partyId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                >
+                  {data.parties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.phone})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Event Name *</label>
@@ -471,15 +536,26 @@ export const BookingsModule: React.FC<{
               />
             </div>
             {!editing ? (
-              <div>
+              <div className="sm:col-span-1">
                 <label className="mb-1 block text-xs font-semibold text-emerald-700">Advance Received Now (₹)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.advanceNow}
-                  onChange={(e) => setForm({ ...form, advanceNow: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm font-bold text-emerald-700 outline-none focus:border-emerald-500"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.advanceNow}
+                    onChange={(e) => setForm({ ...form, advanceNow: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm font-bold text-emerald-700 outline-none focus:border-emerald-500"
+                  />
+                  <select
+                    value={form.advanceMode}
+                    onChange={(e) => setForm({ ...form, advanceMode: e.target.value as PaymentMode })}
+                    className="rounded-xl border border-emerald-200 bg-white px-2 py-2 text-xs font-semibold text-slate-700 outline-none"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Bank Transfer">Bank</option>
+                  </select>
+                </div>
               </div>
             ) : (
               <div>
@@ -489,6 +565,16 @@ export const BookingsModule: React.FC<{
                 </div>
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Notes / Special Instructions</label>
+            <input
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="e.g. Setup 4 PM tak ready chahiye, Baraat 8 PM"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
