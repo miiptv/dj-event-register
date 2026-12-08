@@ -2,6 +2,14 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { createEmptyData, createSeedData } from '../data/seedData';
 import type { GitHubSyncConfig } from '../utils/githubSync';
 import { createSyncGist, loadSyncConfig, pullFromGist, pushToGist, saveSyncConfig } from '../utils/githubSync';
+import type { FirebaseConfigInput } from '../utils/firebaseSync';
+import {
+  loadFirebaseConfig,
+  pullFromFirestore,
+  pushToFirestore,
+  saveFirebaseConfig,
+  subscribeFirestore,
+} from '../utils/firebaseSync';
 import type {
   AppData,
   AppUser,
@@ -37,6 +45,11 @@ interface AppContextValue {
   syncNowPull: () => Promise<void>;
   disconnectGitHubSync: () => void;
   toggleAutoSync: (enabled: boolean) => void;
+
+  // Firebase Real-Time Sync
+  firebaseConfig: FirebaseConfigInput | null;
+  connectFirebaseSync: (cfg: FirebaseConfigInput) => Promise<{ ok: boolean; error?: string }>;
+  disconnectFirebaseSync: () => void;
 
   // Helpers
   getBookingPaid: (bookingId: string) => number;
@@ -135,6 +148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return Boolean(sessionStorage.getItem(AUTH_SESSION_KEY));
   });
   const [syncConfig, setSyncConfig] = useState<GitHubSyncConfig>(() => loadSyncConfig());
+  const [firebaseConfig, setFirebaseConfig] = useState<FirebaseConfigInput | null>(() => loadFirebaseConfig());
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [syncError, setSyncError] = useState<string>('');
   const skipNextAutoPushRef = useRef(true);
@@ -147,9 +161,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [data]);
 
-  // Auto-pull latest data from GitHub Gist when app loads
+  // Real-time Firebase Firestore subscription (Mobile <-> PC live sync)
   useEffect(() => {
-    if (!syncConfig.token || !syncConfig.gistId) return;
+    if (!firebaseConfig) return;
+    setSyncStatus('syncing');
+    let unsub: (() => void) | undefined;
+    pullFromFirestore(firebaseConfig)
+      .then((remote) => {
+        if (remote) {
+          skipNextAutoPushRef.current = true;
+          setData(remote);
+          setSyncStatus('synced');
+        } else {
+          return pushToFirestore(firebaseConfig, data).then(() => setSyncStatus('synced'));
+        }
+      })
+      .catch((err) => {
+        setSyncStatus('error');
+        setSyncError(err instanceof Error ? err.message : 'Firebase sync error');
+      });
+
+    unsub = subscribeFirestore(
+      firebaseConfig,
+      (remote) => {
+        skipNextAutoPushRef.current = true;
+        setData(remote);
+        setSyncStatus('synced');
+        setSyncError('');
+      },
+      (err) => {
+        setSyncStatus('error');
+        setSyncError(err.message);
+      }
+    );
+
+    return () => {
+      if (unsub) unsub();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseConfig]);
+
+  // Auto-pull latest data from GitHub Gist when app loads (if Firebase not active)
+  useEffect(() => {
+    if (firebaseConfig || !syncConfig.token || !syncConfig.gistId) return;
     let cancelled = false;
     setSyncStatus('syncing');
     pullFromGist(syncConfig.token, syncConfig.gistId)
@@ -174,11 +228,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-push to GitHub Gist whenever data changes
+  // Auto-push to Firebase Firestore or GitHub Gist whenever data changes
   useEffect(() => {
     if (skipNextAutoPushRef.current) {
       skipNextAutoPushRef.current = false;
       return;
+    }
+    if (firebaseConfig) {
+      const timer = setTimeout(() => {
+        setSyncStatus('syncing');
+        pushToFirestore(firebaseConfig, data)
+          .then(() => {
+            setSyncStatus('synced');
+            setSyncError('');
+          })
+          .catch((err) => {
+            setSyncStatus('error');
+            setSyncError(err instanceof Error ? err.message : 'Firebase push failed');
+          });
+      }, 600);
+      return () => clearTimeout(timer);
     }
     if (!syncConfig.autoSync || !syncConfig.token || !syncConfig.gistId) return;
     const timer = setTimeout(() => {
@@ -197,7 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
     }, 1200);
     return () => clearTimeout(timer);
-  }, [data, syncConfig.autoSync, syncConfig.token, syncConfig.gistId]);
+  }, [data, firebaseConfig, syncConfig.autoSync, syncConfig.token, syncConfig.gistId]);
 
   const activeUser = useMemo(() => {
     return (
@@ -600,6 +669,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveSyncConfig(updated);
   };
 
+  const connectFirebaseSync = async (cfg: FirebaseConfigInput) => {
+    setSyncStatus('syncing');
+    setSyncError('');
+    try {
+      const existing = await pullFromFirestore(cfg);
+      if (existing) {
+        skipNextAutoPushRef.current = true;
+        setData(existing);
+      } else {
+        await pushToFirestore(cfg, data);
+      }
+      saveFirebaseConfig(cfg);
+      setFirebaseConfig(cfg);
+      setSyncStatus('synced');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Firebase connection failed';
+      setSyncStatus('error');
+      setSyncError(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const disconnectFirebaseSync = () => {
+    saveFirebaseConfig(null);
+    setFirebaseConfig(null);
+    setSyncStatus('idle');
+    setSyncError('');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -617,6 +716,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncNowPull,
         disconnectGitHubSync,
         toggleAutoSync,
+        firebaseConfig,
+        connectFirebaseSync,
+        disconnectFirebaseSync,
         getBookingPaid,
         getBookingBalance,
         getPartyStats,

@@ -32,12 +32,37 @@ export const BackupModule: React.FC = () => {
     syncNowPull,
     disconnectGitHubSync,
     toggleAutoSync,
+    firebaseConfig,
+    connectFirebaseSync,
+    disconnectFirebaseSync,
   } = useAppStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [ghToken, setGhToken] = useState(syncConfig.token || '');
   const [ghGistId, setGhGistId] = useState(syncConfig.gistId || '');
   const [connecting, setConnecting] = useState(false);
+  const [fbApiKey, setFbApiKey] = useState(firebaseConfig?.apiKey || '');
+  const [fbAuthDomain, setFbAuthDomain] = useState(firebaseConfig?.authDomain || '');
+  const [fbProjectId, setFbProjectId] = useState(firebaseConfig?.projectId || '');
+  const [fbAppId, setFbAppId] = useState(firebaseConfig?.appId || '');
+  const [fbConnecting, setFbConnecting] = useState(false);
+
+  const handleConnectFirebase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFbConnecting(true);
+    const res = await connectFirebaseSync({
+      apiKey: fbApiKey.trim(),
+      authDomain: fbAuthDomain.trim() || `${fbProjectId.trim()}.firebaseapp.com`,
+      projectId: fbProjectId.trim(),
+      appId: fbAppId.trim(),
+    });
+    setFbConnecting(false);
+    if (res.ok) {
+      setStatusMsg({ type: 'ok', text: 'Firebase Real-Time Cloud Sync चालू हो गया! अब Mobile और PC लाइव जुड़ गए हैं।' });
+    } else {
+      setStatusMsg({ type: 'err', text: res.error || 'Firebase connection failed' });
+    }
+  };
 
   const handleConnectGitHub = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +134,92 @@ export const BackupModule: React.FC = () => {
           {statusMsg.text}
         </div>
       )}
+
+      {/* Firebase Real-Time Cloud Sync */}
+      <div className="mb-6 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/70 to-white p-6 shadow-xs">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-amber-500 p-2.5 text-white">
+              <Cloud className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Firebase Real-Time Cloud Sync (Live 1-Second Sync)</h3>
+              <p className="text-xs text-slate-600">
+                किसी भी नए PC या मोबाइल पर सिर्फ Username और Password से लॉगिन करके लाइव डेटा देखने के लिए।
+              </p>
+            </div>
+          </div>
+          {firebaseConfig && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Live Connected
+            </span>
+          )}
+        </div>
+
+        {firebaseConfig ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
+            <div>
+              <p className="text-slate-400">Firebase Project ID</p>
+              <p className="font-bold text-slate-900">{firebaseConfig.projectId}</p>
+              <p className="mt-0.5 text-emerald-600 font-semibold">
+                {syncStatus === 'syncing'
+                  ? '🔄 Syncing...'
+                  : syncStatus === 'error'
+                    ? `⚠️ ${syncError}`
+                    : '✅ Real-Time Sync Active'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm('Disconnect Firebase Cloud Sync?')) disconnectFirebaseSync();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
+              <CloudOff className="h-3.5 w-3.5" /> Disconnect
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleConnectFirebase} className="mt-4 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <input
+                required
+                value={fbApiKey}
+                onChange={(e) => setFbApiKey(e.target.value)}
+                placeholder="Firebase apiKey *"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+              <input
+                required
+                value={fbProjectId}
+                onChange={(e) => setFbProjectId(e.target.value)}
+                placeholder="Firebase projectId *"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+              <input
+                required
+                value={fbAppId}
+                onChange={(e) => setFbAppId(e.target.value)}
+                placeholder="Firebase appId *"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+              <input
+                value={fbAuthDomain}
+                onChange={(e) => setFbAuthDomain(e.target.value)}
+                placeholder="authDomain (Optional)"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={fbConnecting}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              <Cloud className="h-4 w-4" /> {fbConnecting ? 'Connecting...' : 'Connect Firebase Live Sync'}
+            </button>
+          </form>
+        )}
+      </div>
 
       {/* GitHub Live Cloud Auto-Sync */}
       <div className="mb-6 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 to-white p-6 shadow-xs">

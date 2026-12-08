@@ -64,7 +64,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const AppShell: React.FC = () => {
-  const { data, activeUser, isAuthenticated, logout, syncConfig, syncStatus } = useAppStore();
+  const { data, activeUser, isAuthenticated, logout, syncConfig, firebaseConfig, syncStatus } = useAppStore();
   const [activeMod, setActiveMod] = useState<ModuleId>('dashboard');
   const [preselectBookingId, setPreselectBookingId] = useState<string | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -157,7 +157,7 @@ const AppShell: React.FC = () => {
         </nav>
 
         <div className="space-y-2 border-t border-slate-800 p-4">
-          {syncConfig.token && syncConfig.gistId && (
+          {(firebaseConfig || (syncConfig.token && syncConfig.gistId)) && (
             <button
               onClick={() => navigate('backup')}
               className="flex w-full items-center justify-between rounded-xl bg-indigo-950/80 px-3 py-2 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-900/60"
@@ -168,7 +168,9 @@ const AppShell: React.FC = () => {
                   ? 'Syncing...'
                   : syncStatus === 'error'
                     ? 'Sync Error'
-                    : 'GitHub Synced'}
+                    : firebaseConfig
+                      ? 'Firebase Live'
+                      : 'GitHub Synced'}
               </span>
               <span className="text-[10px] text-slate-400">Auto</span>
             </button>
