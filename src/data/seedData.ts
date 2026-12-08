@@ -4,6 +4,53 @@ import { addDaysISO, todayISO } from '../utils/format';
 export const DEFAULT_WHATSAPP_TEMPLATE =
   'नमस्ते {partyName} जी,\n\n{businessName} की तरफ से यह पेमेंट रिमाइंडर है:\n• कार्यक्रम: {eventName}\n• तारीख: {eventDate}\n• कुल बिल: {totalAmount}\n• जमा राशि: {paidAmount}\n• बाकी राशि: {balance}\n\nकृपया बाकी पेमेंट जल्द से जल्द जमा करें।\nUPI ID: {upiId}\nधन्यवाद!';
 
+export function createEmptyData(): AppData {
+  return {
+    parties: [],
+    equipment: [],
+    bookings: [],
+    payments: [],
+    expenses: [],
+    staff: [],
+    staffPayouts: [],
+    reminders: [],
+    users: [
+      {
+        id: 'usr_admin',
+        name: 'admin',
+        role: 'Admin',
+        pin: 'admin',
+        phone: '',
+        active: true,
+      },
+      {
+        id: 'usr_staff',
+        name: 'staff',
+        role: 'Staff',
+        pin: '1234',
+        phone: '',
+        active: true,
+      },
+    ],
+    settings: {
+      businessName: 'Shree Shyam DJ & Event',
+      ownerName: '',
+      phone: '',
+      whatsapp: '',
+      email: '',
+      address: '',
+      gstin: '',
+      upiId: '',
+      invoicePrefix: 'INV-',
+      terms:
+        '1. 40% advance is mandatory to confirm booking.\n2. Balance payment must be cleared before event start.\n3. Any physical damage to equipment by guests will be borne by the party.',
+      language: 'hinglish',
+      whatsappTemplate: DEFAULT_WHATSAPP_TEMPLATE,
+      lastBackupAt: undefined,
+    },
+  };
+}
+
 export function createSeedData(): AppData {
   const today = todayISO();
   return {

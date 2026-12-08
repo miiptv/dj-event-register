@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { createSeedData } from '../data/seedData';
+import { createEmptyData, createSeedData } from '../data/seedData';
 import type {
   AppData,
   AppUser,
@@ -111,7 +111,7 @@ function loadInitialData(): AppData {
   } catch {
     // ignore corrupted storage and fall back to seed
   }
-  return createSeedData();
+  return createEmptyData();
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
