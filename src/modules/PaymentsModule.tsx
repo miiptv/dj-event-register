@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { IndianRupee, Plus, Search, Trash2, Wallet } from 'lucide-react';
+import { Edit2, IndianRupee, Plus, Search, Trash2, Wallet } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import type { PaymentMode, PaymentType } from '../types';
+import type { Payment, PaymentMode, PaymentType } from '../types';
 import { formatDate, formatINR, todayISO } from '../utils/format';
 import { Badge, EmptyState, Modal, PageHeader, StatCard } from '../components/ui';
 
@@ -9,10 +9,11 @@ const MODES: PaymentMode[] = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
 const TYPES: PaymentType[] = ['Advance', 'Part Payment', 'Final Settlement'];
 
 export const PaymentsModule: React.FC = () => {
-  const { data, activeUser, addPayment, deletePayment, getBookingPaid, getBookingBalance } = useAppStore();
+  const { data, activeUser, addPayment, updatePayment, deletePayment, getBookingPaid, getBookingBalance } = useAppStore();
   const [search, setSearch] = useState('');
   const [modeFilter, setModeFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Payment | null>(null);
 
   const activeBookings = useMemo(
     () => data.bookings.filter((b) => b.status !== 'Cancelled'),
@@ -30,6 +31,7 @@ export const PaymentsModule: React.FC = () => {
   });
 
   const openForBooking = (bookingId?: string) => {
+    setEditing(null);
     const targetId = bookingId || activeBookings[0]?.id || '';
     const bk = activeBookings.find((b) => b.id === targetId);
     const bal = bk ? getBookingBalance(bk) : 5000;
@@ -41,6 +43,20 @@ export const PaymentsModule: React.FC = () => {
       type: bal > 0 ? 'Final Settlement' : 'Advance',
       reference: '',
       notes: '',
+    });
+    setModalOpen(true);
+  };
+
+  const openEdit = (p: Payment) => {
+    setEditing(p);
+    setForm({
+      bookingId: p.bookingId,
+      date: p.date,
+      amount: p.amount,
+      mode: p.mode,
+      type: p.type,
+      reference: p.reference || '',
+      notes: p.notes || '',
     });
     setModalOpen(true);
   };
@@ -77,16 +93,30 @@ export const PaymentsModule: React.FC = () => {
     e.preventDefault();
     const bk = data.bookings.find((b) => b.id === form.bookingId);
     if (!bk || Number(form.amount) <= 0) return;
-    addPayment({
-      bookingId: bk.id,
-      partyId: bk.partyId,
-      date: form.date,
-      amount: Number(form.amount),
-      mode: form.mode,
-      type: form.type,
-      reference: form.reference,
-      notes: form.notes,
-    });
+    if (editing) {
+      updatePayment({
+        ...editing,
+        bookingId: bk.id,
+        partyId: bk.partyId,
+        date: form.date,
+        amount: Number(form.amount),
+        mode: form.mode,
+        type: form.type,
+        reference: form.reference,
+        notes: form.notes,
+      });
+    } else {
+      addPayment({
+        bookingId: bk.id,
+        partyId: bk.partyId,
+        date: form.date,
+        amount: Number(form.amount),
+        mode: form.mode,
+        type: form.type,
+        reference: form.reference,
+        notes: form.notes,
+      });
+    }
     setModalOpen(false);
   };
 
@@ -216,7 +246,7 @@ export const PaymentsModule: React.FC = () => {
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Mode / Ref</th>
                 <th className="px-4 py-3 text-right">Amount</th>
-                {activeUser.role === 'Admin' && <th className="px-4 py-3 text-right">Action</th>}
+                <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -243,18 +273,28 @@ export const PaymentsModule: React.FC = () => {
                       {p.reference && <div className="text-xs text-slate-400">{p.reference}</div>}
                     </td>
                     <td className="px-4 py-3 text-right font-extrabold text-emerald-600">{formatINR(p.amount)}</td>
-                    {activeUser.role === 'Admin' && (
-                      <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex gap-1">
                         <button
-                          onClick={() => {
-                            if (confirm(`Delete receipt ${p.receiptNo}?`)) deletePayment(p.id);
-                          }}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          onClick={() => openEdit(p)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600"
+                          title="Edit Payment"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Edit2 className="h-4 w-4" />
                         </button>
-                      </td>
-                    )}
+                        {activeUser.role === 'Admin' && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`Delete receipt ${p.receiptNo}?`)) deletePayment(p.id);
+                            }}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Delete Payment"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -263,7 +303,11 @@ export const PaymentsModule: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Payment (पेमेंट जमा करें)">
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Payment (${editing.receiptNo})` : 'Record Payment (पेमेंट जमा करें)'}
+      >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Select Booking *</label>
@@ -364,7 +408,7 @@ export const PaymentsModule: React.FC = () => {
               type="submit"
               className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
             >
-              Save Payment
+              {editing ? 'Update Payment' : 'Save Payment'}
             </button>
           </div>
         </form>

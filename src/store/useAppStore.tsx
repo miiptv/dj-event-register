@@ -45,6 +45,7 @@ interface AppContextValue {
 
   // Payment CRUD
   addPayment: (payment: Omit<Payment, 'id' | 'receiptNo'>) => Payment;
+  updatePayment: (payment: Payment) => void;
   deletePayment: (id: string) => void;
 
   // Expense CRUD
@@ -221,6 +222,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPayment;
   };
 
+  const updatePayment = (payment: Payment) => {
+    setData((prev) => ({
+      ...prev,
+      payments: prev.payments.map((p) => (p.id === payment.id ? payment : p)),
+    }));
+  };
+
   const deletePayment = (id: string) => {
     setData((prev) => ({
       ...prev,
@@ -389,6 +397,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateBooking,
         deleteBooking,
         addPayment,
+        updatePayment,
         deletePayment,
         addExpense,
         updateExpense,
