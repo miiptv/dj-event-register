@@ -18,7 +18,7 @@ const CATEGORIES: ExpenseCategory[] = [
 const MODES: PaymentMode[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque'];
 
 export const ExpensesModule: React.FC = () => {
-  const { data, activeUser, addExpense, updateExpense, deleteExpense } = useAppStore();
+  const { data, activeUser, addExpense, updateExpense, deleteExpense, clearExpenses } = useAppStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
@@ -95,12 +95,24 @@ export const ExpensesModule: React.FC = () => {
         title="Expense Management (खर्चों का हिसाब)"
         subtitle="Track diesel, tempo transport, repairs, staff allowances & overhead"
         action={
-          <button
-            onClick={openAdd}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-rose-700"
-          >
-            <Plus className="h-4 w-4" /> Add Expense
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {activeUser.role === 'Admin' && data.expenses.length > 0 && (
+              <button
+                onClick={() => {
+                  if (confirm('Clear all expenses?')) clearExpenses();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                <Trash2 className="h-4 w-4" /> Clear All
+              </button>
+            )}
+            <button
+              onClick={openAdd}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-rose-700"
+            >
+              <Plus className="h-4 w-4" /> Add Expense
+            </button>
+          </div>
         }
       />
 

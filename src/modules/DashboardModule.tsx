@@ -154,13 +154,15 @@ export const DashboardModule: React.FC<{
           accent="bg-rose-50 text-rose-600"
         />
         {isAdmin ? (
-          <StatCard
-            label="Net Cash Profit (शुद्ध लाभ)"
-            value={formatINR(stats.netProfit)}
-            sub={`Expenses + Staff: ${formatINR(stats.totalExpenses)}`}
-            icon={stats.netProfit >= 0 ? <CheckCircle2 className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
-            accent={stats.netProfit >= 0 ? 'bg-sky-50 text-sky-600' : 'bg-rose-50 text-rose-600'}
-          />
+          <div onClick={() => onNavigate('expenses')} className="cursor-pointer" title="Click to view/edit/clear Expenses">
+            <StatCard
+              label="Net Cash Profit (शुद्ध लाभ)"
+              value={formatINR(stats.netProfit)}
+              sub={`Expenses + Staff: ${formatINR(stats.totalExpenses)} (Click to manage)`}
+              icon={stats.netProfit >= 0 ? <CheckCircle2 className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
+              accent={stats.netProfit >= 0 ? 'bg-sky-50 text-sky-600' : 'bg-rose-50 text-rose-600'}
+            />
+          </div>
         ) : (
           <StatCard
             label="Total Parties (ग्राहक)"

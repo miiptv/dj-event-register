@@ -52,13 +52,16 @@ interface AppContextValue {
   addExpense: (expense: Omit<Expense, 'id'>) => void;
   updateExpense: (expense: Expense) => void;
   deleteExpense: (id: string) => void;
+  clearExpenses: () => void;
 
   // Staff CRUD
   addStaff: (member: Omit<StaffMember, 'id'>) => void;
   updateStaff: (member: StaffMember) => void;
   deleteStaff: (id: string) => void;
   addStaffPayout: (payout: Omit<StaffPayout, 'id'>) => void;
+  updateStaffPayout: (payout: StaffPayout) => void;
   deleteStaffPayout: (id: string) => void;
+  clearStaffPayouts: () => void;
 
   // Equipment CRUD
   addEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
@@ -257,6 +260,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const clearExpenses = () => {
+    setData((prev) => ({ ...prev, expenses: [] }));
+  };
+
   const addStaff = (member: Omit<StaffMember, 'id'>) => {
     setData((prev) => ({
       ...prev,
@@ -286,11 +293,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const updateStaffPayout = (payout: StaffPayout) => {
+    setData((prev) => ({
+      ...prev,
+      staffPayouts: prev.staffPayouts.map((sp) => (sp.id === payout.id ? payout : sp)),
+    }));
+  };
+
   const deleteStaffPayout = (id: string) => {
     setData((prev) => ({
       ...prev,
       staffPayouts: prev.staffPayouts.filter((sp) => sp.id !== id),
     }));
+  };
+
+  const clearStaffPayouts = () => {
+    setData((prev) => ({ ...prev, staffPayouts: [] }));
   };
 
   const addEquipment = (item: Omit<EquipmentItem, 'id'>) => {
@@ -402,11 +420,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addExpense,
         updateExpense,
         deleteExpense,
+        clearExpenses,
         addStaff,
         updateStaff,
         deleteStaff,
         addStaffPayout,
+        updateStaffPayout,
         deleteStaffPayout,
+        clearStaffPayouts,
         addEquipment,
         updateEquipment,
         deleteEquipment,
