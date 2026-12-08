@@ -1,0 +1,424 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createSeedData } from '../data/seedData';
+import type {
+  AppData,
+  AppUser,
+  Booking,
+  BusinessSettings,
+  EquipmentItem,
+  Expense,
+  Party,
+  Payment,
+  ReminderLog,
+  StaffMember,
+  StaffPayout,
+} from '../types';
+import { uid } from '../utils/format';
+
+const STORAGE_KEY = 'dj_event_register_v1';
+const ACTIVE_USER_KEY = 'dj_event_active_user_v1';
+
+interface AppContextValue {
+  data: AppData;
+  activeUser: AppUser;
+  setActiveUser: (userId: string) => void;
+
+  // Helpers
+  getBookingPaid: (bookingId: string) => number;
+  getBookingBalance: (booking: Booking) => number;
+  getPartyStats: (partyId: string) => {
+    totalBookings: number;
+    totalBilled: number;
+    totalPaid: number;
+    balance: number;
+  };
+
+  // Party CRUD
+  addParty: (party: Omit<Party, 'id' | 'createdAt'>) => Party;
+  updateParty: (party: Party) => void;
+  deleteParty: (id: string) => void;
+
+  // Booking CRUD
+  addBooking: (booking: Omit<Booking, 'id' | 'bookingNo' | 'createdAt'>) => Booking;
+  updateBooking: (booking: Booking) => void;
+  deleteBooking: (id: string) => void;
+
+  // Payment CRUD
+  addPayment: (payment: Omit<Payment, 'id' | 'receiptNo'>) => Payment;
+  deletePayment: (id: string) => void;
+
+  // Expense CRUD
+  addExpense: (expense: Omit<Expense, 'id'>) => void;
+  updateExpense: (expense: Expense) => void;
+  deleteExpense: (id: string) => void;
+
+  // Staff CRUD
+  addStaff: (member: Omit<StaffMember, 'id'>) => void;
+  updateStaff: (member: StaffMember) => void;
+  deleteStaff: (id: string) => void;
+  addStaffPayout: (payout: Omit<StaffPayout, 'id'>) => void;
+  deleteStaffPayout: (id: string) => void;
+
+  // Equipment CRUD
+  addEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
+  updateEquipment: (item: EquipmentItem) => void;
+  deleteEquipment: (id: string) => void;
+
+  // Reminders
+  logReminder: (log: Omit<ReminderLog, 'id' | 'sentAt'>) => void;
+
+  // Users
+  addUser: (user: Omit<AppUser, 'id'>) => void;
+  updateUser: (user: AppUser) => void;
+  deleteUser: (id: string) => void;
+
+  // Settings & Backup
+  updateSettings: (settings: BusinessSettings) => void;
+  importBackup: (imported: AppData) => void;
+  resetDemoData: () => void;
+  clearAllData: () => void;
+  markBackupDone: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function loadInitialData(): AppData {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AppData;
+      if (parsed && Array.isArray(parsed.parties) && parsed.settings) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore corrupted storage and fall back to seed
+  }
+  return createSeedData();
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [data, setData] = useState<AppData>(() => loadInitialData());
+  const [activeUserId, setActiveUserId] = useState<string>(() => {
+    return localStorage.getItem(ACTIVE_USER_KEY) || 'usr_admin';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) {
+      console.error('Failed to save to localStorage', e);
+    }
+  }, [data]);
+
+  const activeUser = useMemo(() => {
+    return (
+      data.users.find((u) => u.id === activeUserId && u.active) ||
+      data.users.find((u) => u.active) ||
+      data.users[0] || {
+        id: 'usr_admin',
+        name: 'Admin',
+        role: 'Admin' as const,
+        pin: '1234',
+        phone: '',
+        active: true,
+      }
+    );
+  }, [data.users, activeUserId]);
+
+  const setActiveUser = (userId: string) => {
+    setActiveUserId(userId);
+    localStorage.setItem(ACTIVE_USER_KEY, userId);
+  };
+
+  const getBookingPaid = (bookingId: string) => {
+    return data.payments
+      .filter((p) => p.bookingId === bookingId)
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  };
+
+  const getBookingBalance = (booking: Booking) => {
+    if (booking.status === 'Cancelled') return 0;
+    const paid = getBookingPaid(booking.id);
+    return Math.max(0, Number(booking.finalAmount || 0) - paid);
+  };
+
+  const getPartyStats = (partyId: string) => {
+    const pBookings = data.bookings.filter((b) => b.partyId === partyId && b.status !== 'Cancelled');
+    const totalBilled = pBookings.reduce((s, b) => s + Number(b.finalAmount || 0), 0);
+    const totalPaid = data.payments
+      .filter((p) => p.partyId === partyId)
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    return {
+      totalBookings: pBookings.length,
+      totalBilled,
+      totalPaid,
+      balance: Math.max(0, totalBilled - totalPaid),
+    };
+  };
+
+  const addParty = (party: Omit<Party, 'id' | 'createdAt'>) => {
+    const newParty: Party = {
+      ...party,
+      id: uid('party'),
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    setData((prev) => ({ ...prev, parties: [newParty, ...prev.parties] }));
+    return newParty;
+  };
+
+  const updateParty = (party: Party) => {
+    setData((prev) => ({
+      ...prev,
+      parties: prev.parties.map((p) => (p.id === party.id ? party : p)),
+    }));
+  };
+
+  const deleteParty = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      parties: prev.parties.filter((p) => p.id !== id),
+    }));
+  };
+
+  const addBooking = (booking: Omit<Booking, 'id' | 'bookingNo' | 'createdAt'>) => {
+    const year = new Date().getFullYear();
+    const nextNum = data.bookings.length + 1;
+    const bookingNo = `BK-${year}-${String(nextNum).padStart(3, '0')}`;
+    const newBooking: Booking = {
+      ...booking,
+      id: uid('bk'),
+      bookingNo,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    setData((prev) => ({ ...prev, bookings: [newBooking, ...prev.bookings] }));
+    return newBooking;
+  };
+
+  const updateBooking = (booking: Booking) => {
+    setData((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) => (b.id === booking.id ? booking : b)),
+    }));
+  };
+
+  const deleteBooking = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      bookings: prev.bookings.filter((b) => b.id !== id),
+      payments: prev.payments.filter((p) => p.bookingId !== id),
+    }));
+  };
+
+  const addPayment = (payment: Omit<Payment, 'id' | 'receiptNo'>) => {
+    const receiptNo = `REC-${101 + data.payments.length}`;
+    const newPayment: Payment = {
+      ...payment,
+      id: uid('pay'),
+      receiptNo,
+    };
+    setData((prev) => ({ ...prev, payments: [newPayment, ...prev.payments] }));
+    return newPayment;
+  };
+
+  const deletePayment = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      payments: prev.payments.filter((p) => p.id !== id),
+    }));
+  };
+
+  const addExpense = (expense: Omit<Expense, 'id'>) => {
+    setData((prev) => ({
+      ...prev,
+      expenses: [{ ...expense, id: uid('exp') }, ...prev.expenses],
+    }));
+  };
+
+  const updateExpense = (expense: Expense) => {
+    setData((prev) => ({
+      ...prev,
+      expenses: prev.expenses.map((e) => (e.id === expense.id ? expense : e)),
+    }));
+  };
+
+  const deleteExpense = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      expenses: prev.expenses.filter((e) => e.id !== id),
+    }));
+  };
+
+  const addStaff = (member: Omit<StaffMember, 'id'>) => {
+    setData((prev) => ({
+      ...prev,
+      staff: [{ ...member, id: uid('st') }, ...prev.staff],
+    }));
+  };
+
+  const updateStaff = (member: StaffMember) => {
+    setData((prev) => ({
+      ...prev,
+      staff: prev.staff.map((s) => (s.id === member.id ? member : s)),
+    }));
+  };
+
+  const deleteStaff = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      staff: prev.staff.filter((s) => s.id !== id),
+      staffPayouts: prev.staffPayouts.filter((sp) => sp.staffId !== id),
+    }));
+  };
+
+  const addStaffPayout = (payout: Omit<StaffPayout, 'id'>) => {
+    setData((prev) => ({
+      ...prev,
+      staffPayouts: [{ ...payout, id: uid('sp') }, ...prev.staffPayouts],
+    }));
+  };
+
+  const deleteStaffPayout = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      staffPayouts: prev.staffPayouts.filter((sp) => sp.id !== id),
+    }));
+  };
+
+  const addEquipment = (item: Omit<EquipmentItem, 'id'>) => {
+    setData((prev) => ({
+      ...prev,
+      equipment: [{ ...item, id: uid('eq') }, ...prev.equipment],
+    }));
+  };
+
+  const updateEquipment = (item: EquipmentItem) => {
+    setData((prev) => ({
+      ...prev,
+      equipment: prev.equipment.map((e) => (e.id === item.id ? item : e)),
+    }));
+  };
+
+  const deleteEquipment = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      equipment: prev.equipment.filter((e) => e.id !== id),
+    }));
+  };
+
+  const logReminder = (log: Omit<ReminderLog, 'id' | 'sentAt'>) => {
+    setData((prev) => ({
+      ...prev,
+      reminders: [
+        { ...log, id: uid('rem'), sentAt: new Date().toISOString().slice(0, 10) },
+        ...prev.reminders,
+      ],
+    }));
+  };
+
+  const addUser = (user: Omit<AppUser, 'id'>) => {
+    setData((prev) => ({
+      ...prev,
+      users: [...prev.users, { ...user, id: uid('usr') }],
+    }));
+  };
+
+  const updateUser = (user: AppUser) => {
+    setData((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.id === user.id ? user : u)),
+    }));
+  };
+
+  const deleteUser = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      users: prev.users.filter((u) => u.id !== id),
+    }));
+  };
+
+  const updateSettings = (settings: BusinessSettings) => {
+    setData((prev) => ({ ...prev, settings }));
+  };
+
+  const importBackup = (imported: AppData) => {
+    setData(imported);
+  };
+
+  const resetDemoData = () => {
+    setData(createSeedData());
+  };
+
+  const clearAllData = () => {
+    setData((prev) => ({
+      ...prev,
+      parties: [],
+      bookings: [],
+      payments: [],
+      expenses: [],
+      staff: [],
+      staffPayouts: [],
+      equipment: [],
+      reminders: [],
+    }));
+  };
+
+  const markBackupDone = () => {
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        lastBackupAt: new Date().toLocaleString('en-IN'),
+      },
+    }));
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        data,
+        activeUser,
+        setActiveUser,
+        getBookingPaid,
+        getBookingBalance,
+        getPartyStats,
+        addParty,
+        updateParty,
+        deleteParty,
+        addBooking,
+        updateBooking,
+        deleteBooking,
+        addPayment,
+        deletePayment,
+        addExpense,
+        updateExpense,
+        deleteExpense,
+        addStaff,
+        updateStaff,
+        deleteStaff,
+        addStaffPayout,
+        deleteStaffPayout,
+        addEquipment,
+        updateEquipment,
+        deleteEquipment,
+        logReminder,
+        addUser,
+        updateUser,
+        deleteUser,
+        updateSettings,
+        importBackup,
+        resetDemoData,
+        clearAllData,
+        markBackupDone,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export function useAppStore() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useAppStore must be used inside AppProvider');
+  return ctx;
+}
