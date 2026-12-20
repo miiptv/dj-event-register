@@ -1,16 +1,38 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  MapPin,
+  MessageCircle,
+  Phone,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import type { Booking, BookingStatus, EventSlot } from '../types';
 import { formatDate, formatINR, todayISO } from '../utils/format';
-import { Badge, PageHeader } from '../components/ui';
+import { Badge, Modal, PageHeader } from '../components/ui';
 
 export const CalendarModule: React.FC = () => {
-  const { data, getBookingBalance } = useAppStore();
+  const { data, getBookingBalance, getBookingPaid, updateBooking } = useAppStore();
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() };
   });
   const [selectedDate, setSelectedDate] = useState<string>(todayISO());
+  const [activeBooking, setActiveBooking] = useState<Booking | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState({
+    eventName: '',
+    eventDate: '',
+    eventSlot: 'Night' as EventSlot,
+    venue: '',
+    packageDetails: '',
+    totalAmount: 0,
+    discount: 0,
+    status: 'Confirmed' as BookingStatus,
+    notes: '',
+  });
 
   const monthData = useMemo(() => {
     const first = new Date(cursor.year, cursor.month, 1);
@@ -42,6 +64,49 @@ export const CalendarModule: React.FC = () => {
     setCursor((c) => (c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }));
 
   const selectedBookings = bookingsByDate[selectedDate] || [];
+
+  const openBookingModal = (b: Booking, startEdit = false) => {
+    setActiveBooking(b);
+    setEditMode(startEdit);
+    setEditForm({
+      eventName: b.eventName,
+      eventDate: b.eventDate,
+      eventSlot: b.eventSlot,
+      venue: b.venue,
+      packageDetails: b.packageDetails || '',
+      totalAmount: b.totalAmount,
+      discount: b.discount,
+      status: b.status,
+      notes: b.notes || '',
+    });
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeBooking || !editForm.eventName.trim()) return;
+    const total = Number(editForm.totalAmount || 0);
+    const disc = Number(editForm.discount || 0);
+    const updated: Booking = {
+      ...activeBooking,
+      eventName: editForm.eventName.trim(),
+      eventDate: editForm.eventDate,
+      eventSlot: editForm.eventSlot,
+      venue: editForm.venue,
+      packageDetails: editForm.packageDetails,
+      totalAmount: total,
+      discount: disc,
+      finalAmount: Math.max(0, total - disc),
+      status: editForm.status,
+      notes: editForm.notes,
+    };
+    updateBooking(updated);
+    setActiveBooking(updated);
+    setEditMode(false);
+  };
+
+  const activeParty = activeBooking
+    ? data.parties.find((p) => p.id === activeBooking.partyId)
+    : undefined;
 
   return (
     <div>
@@ -156,10 +221,32 @@ export const CalendarModule: React.FC = () => {
                 const party = data.parties.find((p) => p.id === b.partyId);
                 const bal = getBookingBalance(b);
                 return (
-                  <div key={b.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div
+                    key={b.id}
+                    onClick={() => openBookingModal(b, false)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') openBookingModal(b, false);
+                    }}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 p-3.5 transition hover:border-indigo-400 hover:bg-indigo-50/40"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-indigo-600">{b.bookingNo}</span>
-                      <Badge variant={b.status === 'Confirmed' ? 'green' : 'amber'}>{b.status}</Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant={b.status === 'Confirmed' ? 'green' : 'amber'}>{b.status}</Badge>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openBookingModal(b, true);
+                          }}
+                          className="rounded-md bg-white p-1 text-slate-600 shadow-xs hover:text-indigo-600"
+                          title="Edit Booking"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <h4 className="mt-1 text-sm font-bold text-slate-900">{b.eventName}</h4>
                     <p className="text-xs text-slate-600">Party: {party?.name}</p>
@@ -172,6 +259,9 @@ export const CalendarModule: React.FC = () => {
                         {bal > 0 ? `Due: ${formatINR(bal)}` : 'Paid'}
                       </span>
                     </div>
+                    <p className="mt-1.5 text-[10px] font-semibold text-indigo-600">
+                      Click for full details & edit →
+                    </p>
                   </div>
                 );
               })}
@@ -179,6 +269,245 @@ export const CalendarModule: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Full Details & Edit Modal */}
+      <Modal
+        open={Boolean(activeBooking)}
+        onClose={() => setActiveBooking(null)}
+        title={
+          editMode
+            ? `Edit Booking (${activeBooking?.bookingNo})`
+            : `Booking Details (${activeBooking?.bookingNo})`
+        }
+        maxWidth="max-w-lg"
+      >
+        {activeBooking && !editMode && (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-start justify-between rounded-xl bg-slate-50 p-3">
+              <div>
+                <h4 className="text-base font-bold text-slate-900">{activeBooking.eventName}</h4>
+                <p className="text-slate-500">
+                  {activeBooking.eventType} • {activeBooking.eventSlot}
+                </p>
+              </div>
+              <Badge variant={activeBooking.status === 'Confirmed' ? 'green' : 'amber'}>
+                {activeBooking.status}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Party</p>
+                <p className="font-bold text-slate-900">{activeParty?.name || 'Unknown'}</p>
+                <p className="text-slate-600">{activeParty?.phone}</p>
+                {activeParty?.city && <p className="text-slate-500">{activeParty.city}</p>}
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Date & Venue</p>
+                <p className="font-bold text-slate-900">{formatDate(activeBooking.eventDate)}</p>
+                <p className="text-slate-600">{activeBooking.venue || 'Not set'}</p>
+              </div>
+            </div>
+
+            {activeParty?.phone && (
+              <div className="flex gap-2">
+                <a
+                  href={`tel:${activeParty.phone}`}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-2 font-bold text-slate-800 hover:bg-slate-200"
+                >
+                  <Phone className="h-3.5 w-3.5" /> Call Party
+                </a>
+                <a
+                  href={`https://wa.me/91${activeParty.phone.replace(/\D/g, '').slice(-10)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                </a>
+              </div>
+            )}
+
+            {activeBooking.packageDetails && (
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-400">Package Details</p>
+                <p className="mt-0.5 text-slate-700">{activeBooking.packageDetails}</p>
+              </div>
+            )}
+
+            <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
+              <div className="flex justify-between">
+                <span>Total Amount</span>
+                <span className="font-bold">{formatINR(activeBooking.totalAmount)}</span>
+              </div>
+              {activeBooking.discount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Discount</span>
+                  <span>- {formatINR(activeBooking.discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold">
+                <span>Final Bill</span>
+                <span>{formatINR(activeBooking.finalAmount)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700 font-bold">
+                <span>Paid</span>
+                <span>{formatINR(getBookingPaid(activeBooking.id))}</span>
+              </div>
+              <div className="flex justify-between font-bold text-rose-600">
+                <span>Balance Due (Baaki)</span>
+                <span>{formatINR(getBookingBalance(activeBooking))}</span>
+              </div>
+            </div>
+
+            {activeBooking.notes && (
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-400">Notes</p>
+                <p className="mt-0.5 text-slate-700">{activeBooking.notes}</p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveBooking(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditMode(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 font-bold text-white hover:bg-indigo-700"
+              >
+                <Edit3 className="h-3.5 w-3.5" /> Edit Booking
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeBooking && editMode && (
+          <form onSubmit={handleSaveEdit} className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Event Name *</label>
+              <input
+                type="text"
+                required
+                value={editForm.eventName}
+                onChange={(e) => setEditForm({ ...editForm, eventName: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={editForm.eventDate}
+                  onChange={(e) => setEditForm({ ...editForm, eventDate: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Slot</label>
+                <select
+                  value={editForm.eventSlot}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, eventSlot: e.target.value as EventSlot })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none"
+                >
+                  <option value="Day">Day</option>
+                  <option value="Night">Night</option>
+                  <option value="Full Day">Full Day</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Status</label>
+                <select
+                  value={editForm.status}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, status: e.target.value as BookingStatus })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs outline-none"
+                >
+                  <option value="Pending">Pending</option>
+                  <option value="Confirmed">Confirmed</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Venue</label>
+              <input
+                type="text"
+                value={editForm.venue}
+                onChange={(e) => setEditForm({ ...editForm, venue: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Package Details</label>
+              <input
+                type="text"
+                value={editForm.packageDetails}
+                onChange={(e) => setEditForm({ ...editForm, packageDetails: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Total Amount (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editForm.totalAmount}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, totalAmount: Number(e.target.value) })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Discount (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editForm.discount}
+                  onChange={(e) => setEditForm({ ...editForm, discount: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Notes</label>
+              <textarea
+                rows={2}
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditMode(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };
